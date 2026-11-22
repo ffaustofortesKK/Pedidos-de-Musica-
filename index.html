@@ -65,7 +65,11 @@ function enc(o){
     var iv=crypto.getRandomValues(new Uint8Array(12));
     return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,new TextEncoder().encode(JSON.stringify(o))).then(function(c){return{ek:ek,iv:b64u(iv),ct:b64u(c)}})});
 }
-function send(t,m){return fetch(B+'/'+t,{method:'POST',body:JSON.stringify(m)}).then(function(r){if(!r.ok)throw new Error('o servidor recusou (HTTP '+r.status+')');return r.json().catch(function(){return{}})})}
+var FB_DEFAULT='https://ffkaraoke-pedidos-default-rtdb.europe-west1.firebasedatabase.app',FF=P.get('f'),FBU=FF==='1'?(FB_DEFAULT.indexOf('__')<0?FB_DEFAULT:''):(FF&&FF.indexOf('http')===0?FF:'');
+function send(t,m){
+  if(FBU)return fetch(FBU+'/canais/'+t+'/msgs.json',{method:'POST',body:JSON.stringify({d:JSON.stringify(m),ts:{'.sv':'timestamp'}})}).then(function(r){if(!r.ok)throw new Error('o servidor recusou (HTTP '+r.status+')');return r.json().then(function(j){return{id:j.name}})});
+  return fetch(B+'/'+t,{method:'POST',body:JSON.stringify(m)}).then(function(r){if(!r.ok)throw new Error('o servidor recusou (HTTP '+r.status+')');return r.json().catch(function(){return{}})});
+}
 function readFoto(f,cb){var im=new Image(),u=URL.createObjectURL(f);im.onload=function(){var c=document.createElement('canvas');c.height=140;c.width=Math.max(1,Math.round(im.width*140/im.height));c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);cb(c.toDataURL('image/jpeg',.6))};im.src=u}
 /* ---------- Editor de foto: circulo / boneca / boneco ---------- */
 var pimg=null,psty='c',pcv=$('cv'),pcx=pcv.getContext('2d'),SK2=Math.PI*2;
@@ -102,8 +106,17 @@ function render(){
 }
 function aviso(t){$('aviso').textContent=t}
 var rxl='all',sev={};
+function subFB(a,me2){
+  function poll(){
+    if(me2.stop)return;
+    fetch(FBU+'/canais/'+a.r+'/msgs.json').then(function(r){return r.ok?r.json():null}).then(function(o){
+      if(o&&typeof o==='object')Object.keys(o).sort().forEach(function(k){var v=o[k];if(v&&typeof v.d==='string'&&!sev[k]){sev[k]=1;try{hand(JSON.parse(v.d))}catch(z){}fetch(FBU+'/canais/'+a.r+'/msgs/'+k+'.json',{method:'DELETE'}).catch(function(){})}})}).catch(function(){}).then(function(){if(!me2.stop)setTimeout(poll,FBCP)});
+  }
+  poll();
+}
+var FBCP=5000;
 function sub(){
-  var a=getA();if(!a)return;if(es)es.stop=true;var me2=es={stop:false};
+  var a=getA();if(!a)return;if(es)es.stop=true;var me2=es={stop:false};if(FBU){subFB(a,me2);return}
   function got(d){if(!d||d.event!=='message'||sev[d.id])return;sev[d.id]=1;rxl=d.id;try{hand(JSON.parse(d.message))}catch(x){}}
   function open(){if(me2.stop||!window.EventSource)return;var x=new EventSource(B+'/'+a.r+'/sse?since='+encodeURIComponent(rxl));me2.x=x;x.addEventListener('message',function(e){try{got(JSON.parse(e.data))}catch(z){}});x.onerror=function(){try{x.close()}catch(z){}if(!me2.stop)setTimeout(open,3000)}}
   function poll(){if(me2.stop)return;fetch(B+'/'+a.r+'/json?poll=1&since='+encodeURIComponent(rxl)).then(function(r){return r.ok?r.text():''}).then(function(t){String(t).split('\n').forEach(function(l){if(l.trim())try{got(JSON.parse(l))}catch(z){}})}).catch(function(){}).then(function(){if(!me2.stop)setTimeout(poll,8000)})}

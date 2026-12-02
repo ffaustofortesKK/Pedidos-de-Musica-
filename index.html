@@ -208,18 +208,33 @@ function partilhar(x,loc,u){
   }else so();
 }
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,sugN=0;
+var jpN=0;
+function jsonp(url,cb,tmo){
+  var n='_jp'+(++jpN),s=document.createElement('script'),done=0,tm;
+  function fin(d){if(done)return;done=1;clearTimeout(tm);try{delete window[n]}catch(e){window[n]=undefined}if(s.parentNode)s.parentNode.removeChild(s);cb(d)}
+  window[n]=function(d){fin(d)};s.onerror=function(){fin(null)};tm=setTimeout(function(){fin(null)},tmo||6000);
+  s.src=url+(url.indexOf('?')<0?'?':'&')+'callback='+n;document.head.appendChild(s);
+}
 function sugere(q){
   q=(q||'').trim();var o=$('sug');if(!o)return;o.innerHTML='';if(q.length<2)return;
-  var h=document.createElement('div');h.className='tot';h.style.cssText='font-size:13px;color:#cbb';h.textContent='A procurar títulos parecidos…';o.appendChild(h);
-  var n=++sugN,ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},7000);
-  fetch('https://itunes.apple.com/search?media=music&entity=song&limit=8&term='+encodeURIComponent(q),ac?{signal:ac.signal}:{}).then(function(r){return r.json()}).then(function(d){
-    clearTimeout(tm);if(n!==sugN)return;o.innerHTML='';
-    var u=document.createElement('button');u.type='button';u.className='sg';u.textContent='✏ Usar só o texto: «'+q+'»';u.onclick=function(){$('mus').value=q;o.innerHTML=''};o.appendChild(u);
-    var seen={};(d&&d.results||[]).forEach(function(r){var k=(r.trackName||'')+'|'+(r.artistName||'');if(!r.trackName||seen[k])return;seen[k]=1;
-      var b=document.createElement('button');b.type='button';b.className='sg';b.textContent=r.trackName;var s=document.createElement('small');s.textContent=r.artistName||'';b.appendChild(s);
-      b.onclick=function(){$('mus').value=r.trackName+(r.artistName?' - '+r.artistName:'');o.innerHTML=''};o.appendChild(b)});
-    if(o.children.length===1){var m=document.createElement('div');m.className='tot';m.style.cssText='font-size:13px;color:#cbb';m.textContent='Não encontrei títulos parecidos. Fica o texto que escreveu.';o.appendChild(m)}
-  }).catch(function(){clearTimeout(tm);if(n!==sugN)return;o.innerHTML='';var m=document.createElement('div');m.className='tot';m.style.cssText='font-size:13px;color:#cbb';m.textContent='Sem ligação para procurar títulos. Fica o texto que escreveu.';o.appendChild(m)});
+  var n=++sugN,seen={},pend=2,tot=0;
+  function msg(tx){var m=document.createElement('div');m.className='tot';m.id='sugM';m.style.cssText='font-size:13px;color:#cbb';m.textContent=tx;return m}
+  var ld=msg('A procurar títulos parecidos…');o.appendChild(ld);
+  var u=document.createElement('button');u.type='button';u.className='sg';u.textContent='✏ Usar só o texto: «'+q+'»';u.onclick=function(){sugN++;$('mus').value=q;o.innerHTML=''};
+  function add(t,a){if(n!==sugN||!t)return;var k=(t+'|'+(a||'')).toLowerCase();if(seen[k]||tot>=8)return;seen[k]=1;tot++;
+    var b=document.createElement('button');b.type='button';b.className='sg';b.textContent=t;var s=document.createElement('small');s.textContent=a||'';b.appendChild(s);
+    b.onclick=function(){sugN++;$('mus').value=t+(a?' - '+a:'');o.innerHTML=''};o.appendChild(b)}
+  function fim(){if(n!==sugN)return;pend--;
+    if(tot===0&&pend>0)return;
+    if(!u.parentNode)o.insertBefore(u,o.firstChild);
+    if(pend<=0&&ld.parentNode)ld.parentNode.removeChild(ld);
+    if(pend<=0&&tot===0)o.appendChild(msg('Não encontrei títulos parecidos (ou sem ligação). Fica o texto que escreveu.'))}
+  function mostra(){if(n!==sugN)return;if(!u.parentNode)o.insertBefore(u,o.firstChild);if(ld.parentNode)ld.parentNode.removeChild(ld)}
+  jsonp('https://itunes.apple.com/search?media=music&entity=song&limit=8&term='+encodeURIComponent(q),function(d){
+    ((d&&d.results)||[]).forEach(function(r){add(r.trackName,r.artistName)});if(tot)mostra();fim()},6000);
+  jsonp('https://api.deezer.com/search?output=jsonp&limit=8&q='+encodeURIComponent(q),function(d){
+    ((d&&d.data)||[]).forEach(function(r){add(r.title,r.artist&&r.artist.name)});if(tot)mostra();fim()},6000);
+  setTimeout(function(){if(n!==sugN||pend<=0)return;pend=1;fim()},7500);
 }
 function micInit(){var m=$('micB'),s=$('srB');if(!m||!s||m._i)return;m._i=1;
   s.onclick=function(){sugere($('mus').value)};
@@ -397,6 +412,7 @@ function hand(m){
   else if(m.t==='pos'){var was=a.pos;a.pos=m.n;a.st='ok';setA(a);if(m.n===0&&was!==0&&navigator.vibrate)navigator.vibrate([300,150,300,150,500])}
   else if(m.t==='no'){setA(null);aviso('O seu pedido não foi aceite (essa música pode não existir em karaoke). Pode pedir outra música.')}
   else if(m.t==='dup'){setA(null);aviso('Já existe um pedido ativo para este telefone.')}
+  else if(m.t==='play'){if(es)es.stop=true;setA(null);aviso('🎤 A sua música está a tocar! Divirta-se. Se quiser, já pode escolher outra música.')}
   else if(m.t==='done'){setA(null);aviso('Obrigado por cantar! Pode fazer um novo pedido.')}
   render();
 }
